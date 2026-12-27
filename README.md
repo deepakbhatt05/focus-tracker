@@ -44,7 +44,8 @@ Without the camera it goes by apps and input only, and waits 3 minutes before "A
 - Writing on paper or reading a second screen can look like drifting.
 
 ## Privacy
-Everything stays on your laptop. Video frames are never saved. Only the time since
+Everything stays on your laptop. Video frames are never saved. MediaPipe is pinned to
+0.10.33 because newer builds report usage metrics to Google; check that before upgrading. Only the time since
 your last input is read, never what you type. History (times, states, app names) is
 in `~/.focus-tracker/`; delete that folder to erase it. Pause turns the camera off.
 

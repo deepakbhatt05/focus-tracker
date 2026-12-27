@@ -1,5 +1,6 @@
 # macOS only. mediapipe also installs OpenCV (opencv-contrib-python).
-mediapipe>=1.5,<2
+# Pinned: newer builds (1.5.0 checked) include code that sends usage logs to Google.
+mediapipe==0.10.33
 rumps>=0.4,<1
 pyobjc-framework-Cocoa
 pyobjc-framework-Quartz
