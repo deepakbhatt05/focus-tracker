@@ -7,6 +7,12 @@ It shows **Focused**, **Drifting** or **Away** in the menu bar, nudges you after
 about two minutes of drifting, suggests a break after 50 focused minutes, and
 gives you a daily review.
 
+It can tell when you're on your phone: the camera sees your head turn or tip
+away from the screen, and keeps counting even if that hides your face.
+
+![Daily review, shown with sample data](docs/daily-review.png)
+*Daily review (sample data)*
+
 ## Install
 Requires macOS and Python 3.11+.
 
@@ -59,3 +65,6 @@ Thresholds are in `~/.focus-tracker/config.toml`, created on first run.
 ```
 python -m unittest
 ```
+
+## License
+[MIT](LICENSE)
