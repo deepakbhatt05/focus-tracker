@@ -1,4 +1,5 @@
-opencv-python
+# OpenCV 5 removed cv2.CascadeClassifier, which this app uses.
+opencv-python>=4.8,<5
 numpy
 pillow
 matplotlib

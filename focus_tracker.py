@@ -1,158 +1,175 @@
-import cv2
-import numpy as np
-import tkinter as tk
-from tkinter import Label, StringVar
-from PIL import Image, ImageTk
-import threading
-import time
-import matplotlib.pyplot as plt
-from datetime import datetime
+"""Webcam focus tracker: run this file to start a session."""
+
 import json
+import sys
+import time
+import tkinter as tk
+from datetime import datetime
+from pathlib import Path
 
-# Load Haar cascades for face and eye detection
-face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
-eye_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_eye.xml')
+import cv2
+from PIL import Image, ImageTk
 
-# Eye landmarks for left and right eyes
-LEFT_EYE = [362, 385, 387, 263, 373, 380]
-RIGHT_EYE = [33, 160, 158, 133, 153, 144]
+from tracker import FocusState
 
-# Function to calculate Eye Aspect Ratio (EAR)
-def eye_aspect_ratio(eye_landmarks):
-    # Vertical distances
-    A = np.linalg.norm(eye_landmarks[1] - eye_landmarks[5])
-    B = np.linalg.norm(eye_landmarks[2] - eye_landmarks[4])
-    # Horizontal distance
-    C = np.linalg.norm(eye_landmarks[0] - eye_landmarks[3])
-    ear = (A + B) / (2.0 * C)
-    return ear
+SESSIONS_DIR = Path(__file__).resolve().parent / "sessions"
+FRAME_DELAY_MS = 15
+PREVIEW_WIDTH = 480
 
-# Function to estimate gaze direction (horizontal)
-def estimate_gaze(iris_center, left_corner, right_corner):
-    eye_width = right_corner[0] - left_corner[0]
-    iris_relative = (iris_center[0] - left_corner[0]) / eye_width
-    if iris_relative < 0.35:
-        return "left"
-    elif iris_relative > 0.65:
-        return "right"
-    else:
-        return "center"
 
-# Function to detect eyes in face ROI
-def detect_eyes(gray, face):
-    x, y, w, h = face
-    roi_gray = gray[y:y+h, x:x+w]
-    eyes = eye_cascade.detectMultiScale(roi_gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
-    return len(eyes)
+def load_cascade(name):
+    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + name)
+    if cascade.empty():
+        raise RuntimeError(f"Could not load {name}")
+    return cascade
 
-class FocusTracker:
+
+class Detector:
     def __init__(self):
-        self.blink_count = 0
-        self.blink_threshold = 2  # Eyes not detected for 2 frames = blink
-        self.counter = 0
-        self.focus_score = 100
-        self.last_blink_time = time.time()
-        self.gaze_direction = "center"  # Simplified
-        self.session_start = time.time()
-        self.focus_history = []
-        self.blink_history = []
-        self.gaze_history = []
-        self.time_history = []
-        self.cap = cv2.VideoCapture(0)
-        self.running = True
+        self.faces = load_cascade("haarcascade_frontalface_default.xml")
+        self.eyes = load_cascade("haarcascade_eye.xml")
 
-        # GUI setup
+    def detect(self, frame):
+        """Return (face box or None, list of eye boxes) in frame coordinates."""
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = self.faces.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5,
+                                            minSize=(100, 100))
+        if len(faces) == 0:
+            return None, []
+
+        # The largest face is the person at the desk.
+        x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+        # Search only the upper face, so nostrils and mouth aren't taken for eyes.
+        upper = gray[y:y + int(h * 0.6), x:x + w]
+        eyes = self.eyes.detectMultiScale(upper, scaleFactor=1.1, minNeighbors=5,
+                                          minSize=(w // 10, w // 10))
+        return (x, y, w, h), [(x + ex, y + ey, ew, eh) for ex, ey, ew, eh in eyes]
+
+
+class FocusApp:
+    def __init__(self, cap):
+        self.cap = cap
+        self.detector = Detector()
+        self.started_at = datetime.now()
+        self.state = FocusState(time.monotonic())
+        self.samples = []  # one per second
+
         self.root = tk.Tk()
         self.root.title("Focus Tracker")
-        self.score_var = StringVar()
-        self.score_var.set("Focus Score: 100%")
-        self.label = Label(self.root, textvariable=self.score_var, font=("Arial", 24))
-        self.label.pack(pady=20)
+        self.preview = tk.Label(self.root)
+        self.preview.pack(padx=10, pady=10)
+        self.score_var = tk.StringVar(value="Starting camera...")
+        tk.Label(self.root, textvariable=self.score_var, font=("Arial", 24)).pack()
+        self.detail_var = tk.StringVar()
+        tk.Label(self.root, textvariable=self.detail_var, font=("Arial", 14)).pack(pady=(0, 10))
+        self.root.protocol("WM_DELETE_WINDOW", self.root.quit)
 
-        # Start tracking in a separate thread
-        self.thread = threading.Thread(target=self.track_focus)
-        self.thread.start()
+    def run(self):
+        self.tick()
+        try:
+            self.root.mainloop()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.cap.release()
+            self.root.destroy()
 
-        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
-        self.root.mainloop()
+    def tick(self):
+        # Runs on the Tk thread: Tk widgets must not be touched from other threads.
+        ok, frame = self.cap.read()
+        if not ok:
+            self.detail_var.set("No frame from camera, retrying...")
+            # Don't score the outage as time spent either way.
+            self.state.last_update = time.monotonic()
+            self.root.after(500, self.tick)
+            return
 
-    def track_focus(self):
-        while self.running:
-            ret, frame = self.cap.read()
-            if not ret:
-                continue
+        face, eyes = self.detector.detect(frame)
+        now = time.monotonic()
+        self.state.update(now, face is not None, len(eyes) > 0)
+        self.record(now)
+        self.show(frame, face, eyes)
+        self.root.after(FRAME_DELAY_MS, self.tick)
 
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(100, 100))
+    def record(self, now):
+        elapsed = now - self.state.start
+        if self.samples and elapsed - self.samples[-1]["time"] < 1:
+            return
+        self.samples.append({
+            "time": round(elapsed, 2),
+            "focus": round(self.state.score, 1),
+            "blinks": self.state.blinks,
+            "status": self.state.status,
+        })
 
-            eye_count = 0
-            if len(faces) > 0:
-                face = faces[0]  # Use first face
-                eye_count = detect_eyes(gray, face)
+    def show(self, frame, face, eyes):
+        for x, y, w, h in ([face] if face else []) + eyes:
+            cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 2)
+        image = Image.fromarray(cv2.cvtColor(cv2.flip(frame, 1), cv2.COLOR_BGR2RGB))
+        image.thumbnail((PREVIEW_WIDTH, PREVIEW_WIDTH))
+        photo = ImageTk.PhotoImage(image)
+        self.preview.configure(image=photo)
+        self.preview.image = photo  # keep a reference or Tk drops the image
 
-            # Blink detection: if eyes not detected, increment counter
-            if eye_count == 0:
-                self.counter += 1
-            else:
-                if self.counter >= self.blink_threshold:
-                    self.blink_count += 1
-                    self.last_blink_time = time.time()
-                self.counter = 0
+        self.score_var.set(f"Focus Score: {self.state.score:.0f}%")
+        self.detail_var.set(f"{self.state.status.capitalize()} | Blinks: {self.state.blinks} "
+                            f"({self.state.blinks_per_minute:.0f}/min)")
 
-            # Update focus score
-            current_time = time.time()
-            blink_recent = current_time - self.last_blink_time <= 10
-            face_present = len(faces) > 0
-
-            print(f"Faces: {len(faces)}, Eyes: {eye_count}, Counter: {self.counter}, Blink recent: {blink_recent}, Score: {self.focus_score}")
-
-            if blink_recent and face_present:
-                self.focus_score = min(100, self.focus_score + 0.5)
-            elif not blink_recent or not face_present:
-                self.focus_score = max(0, self.focus_score - 1)
-
-            self.focus_history.append(self.focus_score)
-            self.blink_history.append(self.blink_count)
-            self.gaze_history.append(self.gaze_direction)
-            self.time_history.append(current_time - self.session_start)
-
-            self.score_var.set(f"Focus Score: {int(self.focus_score)}% | Blinks: {self.blink_count} | Eyes: {eye_count}")
-
-            time.sleep(0.1)
-
-    def on_closing(self):
-        self.running = False
-        self.cap.release()
-        self.root.destroy()
-
-        # Save session data
-        session_data = {
-            "start_time": datetime.fromtimestamp(self.session_start).isoformat(),
-            "end_time": datetime.now().isoformat(),
-            "duration": time.time() - self.session_start,
-            "avg_focus": sum(self.focus_history) / len(self.focus_history) if self.focus_history else 0,
-            "total_blinks": self.blink_count,
-            "focus_history": self.focus_history,
-            "blink_history": self.blink_history,
-            "gaze_history": self.gaze_history,
-            "time_history": self.time_history
+    def session_data(self):
+        ended_at = datetime.now()
+        return {
+            "start_time": self.started_at.isoformat(),
+            "end_time": ended_at.isoformat(),
+            "duration": (ended_at - self.started_at).total_seconds(),
+            "avg_focus": self.state.average_score,
+            "total_blinks": self.state.blinks,
+            "blinks_per_minute": self.state.blinks_per_minute,
+            "samples": self.samples,
         }
 
-        with open("focus_session.json", "w") as f:
-            json.dump(session_data, f, indent=4)
 
-        # Show summary
-        print(f"Session Summary:\nDuration: {session_data['duration']:.2f}s\nAvg Focus: {session_data['avg_focus']:.2f}%\nTotal Blinks: {session_data['total_blinks']}")
+def save_session(data, directory=SESSIONS_DIR):
+    directory.mkdir(exist_ok=True)
+    stamp = data["start_time"][:19].replace(":", "-")
+    path = directory / f"session_{stamp}.json"
+    path.write_text(json.dumps(data, indent=2))
+    return path
 
-        # Plot focus over time
-        if self.focus_history:
-            plt.figure(figsize=(10, 5))
-            plt.plot(self.time_history, self.focus_history, label="Focus Score")
-            plt.xlabel("Time (s)")
-            plt.ylabel("Focus Score (%)")
-            plt.title("Focus Score Over Session")
-            plt.legend()
-            plt.show()
+
+def plot_session(samples):
+    import matplotlib
+    matplotlib.use("TkAgg")  # same toolkit as the app window
+    import matplotlib.pyplot as plt
+
+    plt.figure(figsize=(10, 5))
+    plt.plot([s["time"] for s in samples], [s["focus"] for s in samples])
+    plt.ylim(0, 105)
+    plt.xlabel("Time (s)")
+    plt.ylabel("Focus Score (%)")
+    plt.title("Focus Score Over Session")
+    plt.show()
+
+
+def main():
+    cap = cv2.VideoCapture(0)
+    if not cap.isOpened():
+        sys.exit("Could not open the camera. Check that it is connected and that "
+                 "your terminal has camera permission.")
+
+    app = FocusApp(cap)
+    app.run()
+
+    if not app.samples:
+        print("No frames captured; nothing to save.")
+        return
+    data = app.session_data()
+    path = save_session(data)
+    print(f"Session saved to {path}\n"
+          f"Duration: {data['duration']:.0f}s\n"
+          f"Avg focus: {data['avg_focus']:.0f}%\n"
+          f"Total blinks: {data['total_blinks']}")
+    plot_session(data["samples"])
+
 
 if __name__ == "__main__":
-    FocusTracker()
+    main()

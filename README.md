@@ -1,32 +1,39 @@
 Focus Tracker
 =============
 
-A simple desktop app that measures focus by detecting faces and blinks using OpenCV.
+A small desktop app that estimates focus from your webcam using OpenCV face and eye detection.
 
 ## Features
-- Real-time face and eye detection
-- Blink counting for focus scoring
-- GUI display of focus score
-- Session analytics with charts
+- Live camera preview with detected face and eyes
+- Focus score, status (focused / eyes closed / away) and blink rate
+- One JSON file per session in `sessions/`, plus a chart when you close the app
 
-## Requirements
-- Python 3.12
-- OpenCV
-- NumPy
-- Pillow
-- Matplotlib
-- Tkinter (built-in)
+## How the score works
+You count as attentive while your face is in view and your eyes are not hidden
+for more than half a second. The score (0-100) is a moving average of that, so it
+falls when you look away or close your eyes and recovers when you return.
+
+It is a rough signal: it cannot tell what you are looking at, and Haar cascades
+can miss eyes because of glasses glare, low light or a tilted head.
 
 ## Installation
-1. Install Python 3.12 from https://www.python.org/downloads/
-2. Clone or download the project
-3. Create virtual environment: `python -m venv .venv`
-4. Activate: `.venv\Scripts\activate` (Windows)
-5. Install packages: `pip install -r requirements.txt`
+Requires Python 3.9+ with Tkinter. On macOS with Homebrew Python, install Tk
+support first: `brew install python-tk@3.12`.
+
+```
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
 
 ## Usage
-Run `python focus_tracker.py` to start the app.
+```
+python focus_tracker.py
+```
+Grant camera permission when asked. Close the window to save the session and see the chart.
+Nothing leaves your computer, and no video is saved.
 
-## Notes
-- Grant webcam permissions
-- Close the window to save session data and view chart
+## Tests
+```
+python -m unittest
+```
