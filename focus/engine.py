@@ -14,6 +14,9 @@ DRIFT_GRACE = 20.0
 # A longer gap between updates means the laptop slept: start over.
 MAX_GAP = 30.0
 
+# Input this recent means you're back at the laptop, even if the camera can't see you.
+BACK_AT_LAPTOP = 2.0
+
 NUDGE_DRIFT = "drift"
 NUDGE_BREAK = "break"
 
@@ -71,6 +74,7 @@ class Engine:
         self._distraction.reset()
         self._looking.reset()
         self._drift.reset()
+        self._turned_when_last_seen = False
         self._focused_time = 0.0
         self._away_since = None
         self._break_suggested = False
@@ -89,10 +93,20 @@ class Engine:
     def _classify(self, obs):
         c = self.config
         distracted = self._distraction.update(obs.now, obs.distraction)
-        looking = self._looking.update(
-            obs.now, obs.face is True and (obs.turned or obs.eyes_closed))
+        # Looking far down at a phone often loses the face altogether, so keep
+        # counting it if the head was already turned when the face disappeared.
+        if obs.face is True:
+            self._turned_when_last_seen = obs.turned or obs.eyes_closed
+        elif obs.face is None or obs.input_idle < BACK_AT_LAPTOP:
+            self._turned_when_last_seen = False
+        looking = self._looking.update(obs.now, self._turned_when_last_seen)
 
-        away_after = c.away_after_no_camera if obs.face is None else c.away_after
+        if obs.face is None:
+            away_after = c.away_after_no_camera
+        elif self._turned_when_last_seen:
+            away_after = c.away_after_turned
+        else:
+            away_after = c.away_after
         if obs.face is not True and obs.input_idle >= away_after:
             return AWAY, ""
         if obs.distraction and distracted >= c.distraction_after:

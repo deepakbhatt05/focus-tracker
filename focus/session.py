@@ -24,6 +24,7 @@ class Session:
         self.running = False
         self.app = ""
         self._last_step = None
+        self.last_signals = None  # (Observation, Reading or None), for debugging
 
     def start(self):
         self.running = True
@@ -64,6 +65,7 @@ class Session:
                 obs.turned = self._turned(reading)
                 obs.eyes_closed = reading.eyes_closed_score > self.config.eyes_closed_score
 
+        self.last_signals = (obs, reading)
         result = self.engine.update(obs)
         # Don't invent time across a sleep or a stall.
         if self._last_step is not None and 0 < now - self._last_step < 5:

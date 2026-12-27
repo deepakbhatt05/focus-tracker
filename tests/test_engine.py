@@ -48,6 +48,21 @@ class EngineTest(unittest.TestCase):
     def test_eyes_closed_drifts(self):
         self.assertEqual(self.t.run(12, eyes_closed=True), DRIFTING)
 
+    def test_face_lost_after_turning_still_drifts(self):
+        self.t.run(2, turned=True)
+        self.assertEqual(self.t.run(15, face=False, input_idle=20), DRIFTING)
+        self.assertEqual(self.t.run(3, face=False, input_idle=0), FOCUSED)
+
+    def test_long_phone_use_is_nudged_before_it_counts_as_away(self):
+        self.t.run(2, turned=True)
+        self.assertEqual(self.t.run(200, face=False, input_idle=200), DRIFTING)
+        self.assertEqual([k for _, k in self.t.nudges], [NUDGE_DRIFT])
+        self.assertEqual(self.t.run(1, face=False, input_idle=300), AWAY)
+
+    def test_face_lost_while_facing_screen_is_not_drifting(self):
+        self.t.run(5)
+        self.assertEqual(self.t.run(40, face=False, input_idle=20), FOCUSED)
+
     def test_typing_while_looking_down_is_focus(self):
         self.assertEqual(self.t.run(60, turned=True, key_idle=2), FOCUSED)
 

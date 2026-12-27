@@ -1,7 +1,8 @@
 """The menu bar app."""
 
+import os
 import subprocess
-from datetime import date
+from datetime import date, datetime
 
 import rumps
 from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
@@ -69,6 +70,8 @@ class FocusApp(rumps.App):
         if result is None:
             return
         self.title = TITLES[result.state]
+        if os.environ.get("FOCUS_DEBUG"):
+            self._debug(result)
         camera = self.session.camera
         if camera.error:
             self.status.title = camera.error
@@ -83,6 +86,19 @@ class FocusApp(rumps.App):
         self.ticks += 1
         if result.nudge:
             notify(MESSAGES[result.nudge])
+
+    def _debug(self, result):
+        obs, reading = self.session.last_signals
+        head = "no reading"
+        if reading and reading.face:
+            yaw, pitch = self.session.baseline or (0, 0)
+            head = (f"yaw{reading.yaw - yaw:+.0f} pitch{reading.pitch - pitch:+.0f} "
+                    f"eyes{reading.eyes_closed_score:.2f}")
+        elif reading:
+            head = "no face"
+        print(f"{datetime.now():%H:%M:%S} {result.state:8} {obs.app} {head} "
+              f"key_idle={obs.key_idle:.0f} idle={obs.input_idle:.0f} "
+              f"{result.nudge or ''}", flush=True)
 
     def _show_app(self, app):
         label = self.session.labels.get(app)

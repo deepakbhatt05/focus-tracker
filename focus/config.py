@@ -14,14 +14,15 @@ DEFAULT_DISTRACTIONS = ["Steam", "TV"]
 class Config:
     away_after: float = 60          # no face and no input
     away_after_no_camera: float = 180
+    away_after_turned: float = 300  # face lost while turned: probably on your phone
     distraction_after: float = 15   # distraction app in front
     look_away_after: float = 10     # head turned or eyes closed, not typing
     nudge_after: float = 120        # continuous drifting before a notification
     nudge_cooldown: float = 600
     break_after: float = 3000       # focused seconds before suggesting a break
     break_length: float = 300       # this long away counts as a break
-    max_yaw: float = 25             # degrees from your calibrated position
-    max_pitch: float = 18
+    max_yaw: float = 15             # degrees from your calibrated position
+    max_pitch: float = 10
     eyes_closed_score: float = 0.5  # MediaPipe blink blendshape, 0 to 1
 
 

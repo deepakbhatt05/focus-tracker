@@ -24,6 +24,9 @@ python -m focus
 The first time, allow camera access for your terminal (then choose Pause and Start),
 and notifications from Script Editor, which is what delivers the nudges.
 
+To see what the camera and activity signals read each second, run
+`FOCUS_DEBUG=1 python -m focus`.
+
 From the menu you can pause, mark the front app as work or a distraction,
 recalibrate (do this if you move your laptop or screen) and open today's review.
 
@@ -32,9 +35,9 @@ The first rule that matches wins.
 
 | What it sees | State |
 |---|---|
-| Screen locked, or no face and no keyboard or mouse for 60s | Away |
+| Screen locked, or no face and no keyboard or mouse for 60s (5 minutes if your head was turned when last seen) | Away |
 | A distraction app in front for more than 15s | Drifting |
-| Head turned or tipped away, or eyes closed, for 10s without typing | Drifting |
+| Head turned or tipped away (even if that hides your face), or eyes closed, for 10s without typing | Drifting |
 | Anything else | Focused |
 
 Without the camera it goes by apps and input only, and waits 3 minutes before "Away".
