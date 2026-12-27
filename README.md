@@ -1,37 +1,55 @@
 Focus Tracker
 =============
 
-A small desktop app that estimates focus from your webcam using OpenCV face and eye detection.
+A macOS menu bar app that helps you notice your focus while you work.
 
-## Features
-- Live camera preview with detected face and eyes
-- Focus score, status (focused / eyes closed / away) and blink rate
-- One JSON file per session in `sessions/`, plus a chart when you close the app
+It shows **Focused**, **Drifting** or **Away** in the menu bar, nudges you after
+about two minutes of drifting, suggests a break after 50 focused minutes, and
+gives you a daily review.
 
-## How the score works
-You count as attentive while your face is in view and your eyes are not hidden
-for more than half a second. The score (0-100) is a moving average of that, so it
-falls when you look away or close your eyes and recovers when you return.
-
-It is a rough signal: it cannot tell what you are looking at, and Haar cascades
-can miss eyes because of glasses glare, low light or a tilted head.
-
-## Installation
-Requires Python 3.9+ with Tkinter. On macOS with Homebrew Python, install Tk
-support first: `brew install python-tk@3.12`.
+## Install
+Requires macOS and Python 3.11+.
 
 ```
-python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python3.12 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+python -m focus.setup_model      # downloads Google's face model (about 4 MB)
 ```
 
-## Usage
+## Run
 ```
-python focus_tracker.py
+python -m focus
 ```
-Grant camera permission when asked. Close the window to save the session and see the chart.
-Nothing leaves your computer, and no video is saved.
+The first time, allow camera access for your terminal (then choose Pause and Start),
+and notifications from Script Editor, which is what delivers the nudges.
+
+From the menu you can pause, mark the front app as work or a distraction,
+recalibrate (do this if you move your laptop or screen) and open today's review.
+
+## How focus is judged
+The first rule that matches wins.
+
+| What it sees | State |
+|---|---|
+| Screen locked, or no face and no keyboard or mouse for 60s | Away |
+| A distraction app in front for more than 15s | Drifting |
+| Head turned or tipped away, or eyes closed, for 10s without typing | Drifting |
+| Anything else | Focused |
+
+Without the camera it goes by apps and input only, and waits 3 minutes before "Away".
+
+## Limits
+- A browser counts as one app, so it cannot tell documentation from videos.
+- Writing on paper or reading a second screen can look like drifting.
+
+## Privacy
+Everything stays on your laptop. Video frames are never saved. Only the time since
+your last input is read, never what you type. History (times, states, app names) is
+in `~/.focus-tracker/`; delete that folder to erase it. Pause turns the camera off.
+
+## Settings
+Thresholds are in `~/.focus-tracker/config.toml`, created on first run.
 
 ## Tests
 ```
